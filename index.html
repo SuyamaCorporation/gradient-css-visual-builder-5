@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CSS グラデーション ビジュアルビルダー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .color-stop-handle { cursor: pointer; }
+  .history-item { cursor: pointer; transition: opacity 0.15s; }
+  .history-item:hover { opacity: 0.8; }
+  .copy-flash { animation: flash 0.3s ease-out; }
+  @keyframes flash { 0%{background:#86efac} 100%{background:transparent} }
+  .preview-area { min-height: 220px; border-radius: 12px; transition: background 0.2s; }
+  input[type=range] { accent-color: #6366f1; }
+  input[type=color] { width:36px; height:36px; border:none; border-radius:50%; cursor:pointer; padding:0; }
+</style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-8">
+  <h1 class="text-2xl font-bold mb-1 text-indigo-400">CSS グラデーション ビジュアルビルダー</h1>
+  <p class="text-gray-400 text-sm mb-6">linear / radial / conic グラデーションをビジュアルで編集し、CSS・Tailwind コードをコピー</p>
+
+  <!-- Type selector -->
+  <div class="flex gap-2 mb-4" role="group" aria-label="グラデーション種類">
+    <button id="btn-linear" onclick="setType('linear')" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium" aria-pressed="true">Linear</button>
+    <button id="btn-radial" onclick="setType('radial')" class="px-4 py-2 rounded-lg bg-gray-700 text-white text-sm font-medium" aria-pressed="false">Radial</button>
+    <button id="btn-conic"  onclick="setType('conic')"  class="px-4 py-2 rounded-lg bg-gray-700 text-white text-sm font-medium" aria-pressed="false">Conic</button>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <!-- Left: controls -->
+    <div class="space-y-4">
+      <!-- Angle (linear/conic) -->
+      <div id="angle-section">
+        <label class="block text-sm text-gray-300 mb-1" for="angle-slider">角度: <span id="angle-val">135</span>°</label>
+        <input id="angle-slider" type="range" min="0" max="360" value="135" class="w-full" oninput="onAngle(this.value)" aria-label="グラデーション角度">
+      </div>
+
+      <!-- Radial shape -->
+      <div id="radial-section" class="hidden">
+        <label class="block text-sm text-gray-300 mb-1" for="radial-shape">形状</label>
+        <select id="radial-shape" onchange="render()" class="bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-sm w-full">
+          <option value="circle">circle</option>
+          <option value="ellipse">ellipse</option>
+        </select>
+      </div>
+
+      <!-- Color stops -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-sm text-gray-300">カラーストップ (最大8)</span>
+          <button onclick="addStop()" class="px-3 py-1 bg-indigo-700 hover:bg-indigo-600 rounded text-xs" aria-label="カラーストップを追加">+ 追加</button>
+        </div>
+        <div id="stops-list" class="space-y-2"></div>
+      </div>
+
+      <!-- Presets -->
+      <div>
+        <label class="block text-sm text-gray-300 mb-2">プリセット (30種)</label>
+        <div id="preset-grid" class="grid grid-cols-6 gap-1.5"></div>
+      </div>
+    </div>
+
+    <!-- Right: preview + code -->
+    <div class="space-y-4">
+      <div id="preview" class="preview-area w-full" aria-label="グラデーションプレビュー" role="img"></div>
+
+      <!-- CSS code -->
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-xs text-gray-400">CSS</span>
+          <button onclick="copy('css-code')" class="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs" aria-label="CSS コードをコピー">コピー</button>
+        </div>
+        <pre id="css-code" class="bg-gray-900 rounded-lg p-3 text-xs text-green-300 overflow-x-auto whitespace-pre-wrap break-all select-all"></pre>
+      </div>
+
+      <!-- Tailwind code -->
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-xs text-gray-400">Tailwind（任意テキストユーティリティ）</span>
+          <button onclick="copy('tw-code')" class="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs" aria-label="Tailwind コードをコピー">コピー</button>
+        </div>
+        <pre id="tw-code" class="bg-gray-900 rounded-lg p-3 text-xs text-blue-300 overflow-x-auto whitespace-pre-wrap break-all select-all"></pre>
+      </div>
+
+      <!-- History -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-sm text-gray-300">履歴 (最大20件)</span>
+          <button onclick="clearHistory()" class="text-xs text-gray-500 hover:text-red-400" aria-label="履歴をすべて削除">クリア</button>
+        </div>
+        <div id="history-grid" class="grid grid-cols-10 gap-1"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'app-factory-gradient-css-visual-builder-v1';
+const PRESETS = [
+  {t:'linear',a:135,s:[{c:'#667eea',p:0},{c:'#764ba2',p:100}]},
+  {t:'linear',a:45,s:[{c:'#f093fb',p:0},{c:'#f5576c',p:100}]},
+  {t:'linear',a:90,s:[{c:'#4facfe',p:0},{c:'#00f2fe',p:100}]},
+  {t:'linear',a:135,s:[{c:'#43e97b',p:0},{c:'#38f9d7',p:100}]},
+  {t:'linear',a:45,s:[{c:'#fa709a',p:0},{c:'#fee140',p:100}]},
+  {t:'linear',a:135,s:[{c:'#a18cd1',p:0},{c:'#fbc2eb',p:100}]},
+  {t:'linear',a:90,s:[{c:'#ffecd2',p:0},{c:'#fcb69f',p:100}]},
+  {t:'linear',a:160,s:[{c:'#f77062',p:0},{c:'#fe5196',p:100}]},
+  {t:'linear',a:135,s:[{c:'#0fd850',p:0},{c:'#f9f047',p:100}]},
+  {t:'linear',a:90,s:[{c:'#30cfd0',p:0},{c:'#330867',p:100}]},
+  {t:'linear',a:135,s:[{c:'#ff9a9e',p:0},{c:'#fad0c4',p:50},{c:'#ffecd2',p:100}]},
+  {t:'linear',a:45,s:[{c:'#a1c4fd',p:0},{c:'#c2e9fb',p:100}]},
+  {t:'radial',a:0,s:[{c:'#f6d365',p:0},{c:'#fda085',p:100}]},
+  {t:'radial',a:0,s:[{c:'#89f7fe',p:0},{c:'#66a6ff',p:100}]},
+  {t:'radial',a:0,s:[{c:'#fddb92',p:0},{c:'#d1fdff',p:100}]},
+  {t:'radial',a:0,s:[{c:'#a18cd1',p:0},{c:'#fbc2eb',p:50},{c:'#f6d365',p:100}]},
+  {t:'conic',a:0,s:[{c:'#ff0000',p:0},{c:'#ffff00',p:33},{c:'#00ff00',p:66},{c:'#0000ff',p:100}]},
+  {t:'conic',a:45,s:[{c:'#f093fb',p:0},{c:'#f5576c',p:50},{c:'#f093fb',p:100}]},
+  {t:'linear',a:135,s:[{c:'#1a1a2e',p:0},{c:'#16213e',p:50},{c:'#0f3460',p:100}]},
+  {t:'linear',a:90,s:[{c:'#e0c3fc',p:0},{c:'#8ec5fc',p:100}]},
+  {t:'linear',a:135,s:[{c:'#f5f7fa',p:0},{c:'#c3cfe2',p:100}]},
+  {t:'linear',a:45,s:[{c:'#fbc2eb',p:0},{c:'#a6c1ee',p:100}]},
+  {t:'linear',a:135,s:[{c:'#ff6a00',p:0},{c:'#ee0979',p:100}]},
+  {t:'linear',a:90,s:[{c:'#00c6ff',p:0},{c:'#0072ff',p:100}]},
+  {t:'linear',a:45,s:[{c:'#7f7fd5',p:0},{c:'#86a8e7',p:50},{c:'#91eae4',p:100}]},
+  {t:'radial',a:0,s:[{c:'#ff9a9e',p:0},{c:'#fecfef',p:99},{c:'#fecfef',p:100}]},
+  {t:'linear',a:135,s:[{c:'#fdfc47',p:0},{c:'#24fe41',p:100}]},
+  {t:'linear',a:90,s:[{c:'#f8b500',p:0},{c:'#fceabb',p:100}]},
+  {t:'conic',a:90,s:[{c:'#6366f1',p:0},{c:'#a855f7',p:25},{c:'#ec4899',p:50},{c:'#6366f1',p:100}]},
+  {t:'linear',a:135,s:[{c:'#2d3748',p:0},{c:'#1a202c',p:100}]},
+];
+
+let state = {
+  type: 'linear',
+  angle: 135,
+  stops: [{c:'#6366f1',p:0},{c:'#a855f7',p:100}],
+  history: []
+};
+
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');
+    if(d.type) state = {...state,...d};
+  } catch(e){}
+}
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    type:state.type, angle:state.angle, stops:state.stops, history:state.history
+  }));
+}
+
+function setType(t) {
+  state.type = t;
+  ['linear','radial','conic'].forEach(x=>{
+    const b = document.getElementById('btn-'+x);
+    b.classList.toggle('bg-indigo-600', x===t);
+    b.classList.toggle('bg-gray-700', x!==t);
+    b.setAttribute('aria-pressed', x===t ? 'true':'false');
+  });
+  document.getElementById('angle-section').classList.toggle('hidden', t==='radial');
+  document.getElementById('radial-section').classList.toggle('hidden', t!=='radial');
+  render();
+}
+
+function onAngle(v) {
+  state.angle = parseInt(v);
+  document.getElementById('angle-val').textContent = v;
+  render();
+}
+
+function addStop() {
+  if(state.stops.length >= 8) return;
+  const last = state.stops[state.stops.length-1];
+  state.stops.push({c:'#ffffff', p: Math.min(100, last ? last.p+10 : 50)});
+  renderStops();
+  render();
+}
+
+function removeStop(i) {
+  if(state.stops.length <= 2) return;
+  state.stops.splice(i,1);
+  renderStops();
+  render();
+}
+
+function updateStop(i, field, val) {
+  state.stops[i][field] = field==='p' ? parseInt(val) : val;
+  renderStops();
+  render();
+}
+
+function renderStops() {
+  const el = document.getElementById('stops-list');
+  el.innerHTML = '';
+  state.stops.forEach((s,i)=>{
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2';
+    row.innerHTML = `
+      <input type="color" value="${s.c}" onchange="updateStop(${i},'c',this.value)" aria-label="カラーストップ${i+1}の色" class="color-stop-handle">
+      <input type="range" min="0" max="100" value="${s.p}" oninput="updateStop(${i},'p',this.value)" aria-label="カラーストップ${i+1}の位置" class="flex-1">
+      <span class="text-xs text-gray-400 w-8 text-right">${s.p}%</span>
+      <button onclick="removeStop(${i})" class="text-red-400 hover:text-red-300 text-xs px-1" aria-label="ストップ${i+1}を削除">✕</button>
+    `;
+    el.appendChild(row);
+  });
+}
+
+function buildGradient() {
+  const sorted = [...state.stops].sort((a,b)=>a.p-b.p);
+  const stops = sorted.map(s=>`${s.c} ${s.p}%`).join(', ');
+  if(state.type==='linear') return `linear-gradient(${state.angle}deg, ${stops})`;
+  if(state.type==='radial') {
+    const shape = document.getElementById('radial-shape')?.value||'circle';
+    return `radial-gradient(${shape} at center, ${stops})`;
+  }
+  return `conic-gradient(from ${state.angle}deg, ${stops})`;
+}
+
+function render() {
+  const grad = buildGradient();
+  document.getElementById('preview').style.background = grad;
+  document.getElementById('css-code').textContent = `background: ${grad};`;
+  // Tailwind arbitrary value
+  document.getElementById('tw-code').textContent = `bg-[${grad.replace(/\s+/g,' ')}]`;
+  save();
+}
+
+function copy(id) {
+  const text = document.getElementById(id).textContent;
+  navigator.clipboard.writeText(text).catch(()=>{});
+  const el = document.getElementById(id);
+  el.classList.add('copy-flash');
+  setTimeout(()=>el.classList.remove('copy-flash'),400);
+  pushHistory();
+}
+
+function pushHistory() {
+  const grad = buildGradient();
+  state.history.unshift({grad, type:state.type, angle:state.angle, stops:[...state.stops]});
+  if(state.history.length > 20) state.history = state.history.slice(0,20);
+  renderHistory();
+  save();
+}
+
+function renderHistory() {
+  const el = document.getElementById('history-grid');
+  el.innerHTML = '';
+  state.history.forEach((h,i)=>{
+    const d = document.createElement('div');
+    d.className = 'history-item w-8 h-8 rounded cursor-pointer border border-gray-700';
+    d.style.background = h.grad;
+    d.title = h.grad;
+    d.setAttribute('aria-label', `履歴${i+1}`);
+    d.setAttribute('role', 'button');
+    d.setAttribute('tabindex', '0');
+    d.onclick = ()=>{ state.type=h.type; state.angle=h.angle; state.stops=[...h.stops]; applyState(); };
+    d.onkeydown = e=>{ if(e.key==='Enter'||e.key===' ') d.onclick(); };
+    el.appendChild(d);
+  });
+}
+
+function clearHistory() {
+  state.history = [];
+  renderHistory();
+  save();
+}
+
+function applyState() {
+  document.getElementById('angle-slider').value = state.angle;
+  document.getElementById('angle-val').textContent = state.angle;
+  setType(state.type);
+  renderStops();
+  render();
+}
+
+function renderPresets() {
+  const el = document.getElementById('preset-grid');
+  PRESETS.forEach((p,i)=>{
+    const sorted = [...p.s].sort((a,b)=>a.p-b.p);
+    const stops = sorted.map(s=>`${s.c} ${s.p}%`).join(', ');
+    let grad;
+    if(p.t==='linear') grad=`linear-gradient(${p.a}deg, ${stops})`;
+    else if(p.t==='radial') grad=`radial-gradient(circle at center, ${stops})`;
+    else grad=`conic-gradient(from ${p.a}deg, ${stops})`;
+    const d = document.createElement('div');
+    d.className = 'w-8 h-8 rounded cursor-pointer border border-gray-700 hover:scale-110 transition-transform';
+    d.style.background = grad;
+    d.title = `プリセット${i+1}`;
+    d.setAttribute('role','button');
+    d.setAttribute('tabindex','0');
+    d.setAttribute('aria-label', `プリセット${i+1}を適用`);
+    d.onclick = ()=>{ state.type=p.t; state.angle=p.a; state.stops=[...p.s]; applyState(); };
+    d.onkeydown = e=>{ if(e.key==='Enter'||e.key===' ') d.onclick(); };
+    el.appendChild(d);
+  });
+}
+
+// init
+load();
+renderPresets();
+renderHistory();
+renderStops();
+applyState();
+</script>
+</body>
+</html>
